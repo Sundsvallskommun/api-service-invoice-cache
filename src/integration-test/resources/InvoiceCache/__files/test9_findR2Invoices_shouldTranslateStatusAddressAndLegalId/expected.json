@@ -1,0 +1,103 @@
+{
+	"invoices": [
+		{
+			"ocrNumber": "70000001",
+			"invoiceDescription": "R2 betald",
+			"vat": 0,
+			"invoiceAddress": {
+				"careOf": "c/o Test",
+				"city": "SUNDSVALL",
+				"street": "Tvåvägen 2",
+				"postcode": "852 30"
+			},
+			"invoiceDate": "${json-unit.any-string}",
+			"customerName": "Rut Tvåsson",
+			"invoiceDueDate": "${json-unit.any-string}",
+			"totalAmount": 500,
+			"customerType": "MM",
+			"invoiceNumber": "70000001",
+			"invoiceType": "INVOICE",
+			"invoiceStatus": "PAID",
+			"partyId": "fb2f0290-3820-11ed-a261-0242ac120004",
+			"paidAmount": 500,
+			"invoiceFileName": "Faktura_70000001_to_R2KUND01.pdf",
+			"amountVatExcluded": 500
+		},
+		{
+			"ocrNumber": "70000002",
+			"invoiceDescription": "R2 delvis betald",
+			"vat": 0,
+			"invoiceAddress": {
+				"careOf": "c/o Test",
+				"city": "SUNDSVALL",
+				"street": "Tvåvägen 2",
+				"postcode": "852 30"
+			},
+			"invoiceDate": "${json-unit.any-string}",
+			"customerName": "Rut Tvåsson",
+			"invoiceDueDate": "${json-unit.any-string}",
+			"totalAmount": 500,
+			"customerType": "MM",
+			"invoiceNumber": "70000002",
+			"invoiceType": "INVOICE",
+			"invoiceStatus": "PARTIALLY_PAID",
+			"partyId": "fb2f0290-3820-11ed-a261-0242ac120004",
+			"paidAmount": 200,
+			"invoiceFileName": "Faktura_70000002_to_R2KUND01.pdf",
+			"amountVatExcluded": 500
+		},
+		{
+			"ocrNumber": "70000003",
+			"invoiceDescription": "R2 överbetald",
+			"vat": 0,
+			"invoiceAddress": {
+				"careOf": "c/o Test",
+				"city": "SUNDSVALL",
+				"street": "Tvåvägen 2",
+				"postcode": "852 30"
+			},
+			"invoiceDate": "${json-unit.any-string}",
+			"customerName": "Rut Tvåsson",
+			"invoiceDueDate": "${json-unit.any-string}",
+			"totalAmount": 500,
+			"customerType": "MM",
+			"invoiceNumber": "70000003",
+			"invoiceType": "INVOICE",
+			"invoiceStatus": "PAID_TOO_MUCH",
+			"partyId": "fb2f0290-3820-11ed-a261-0242ac120004",
+			"paidAmount": 600,
+			"invoiceFileName": "Faktura_70000003_to_R2KUND01.pdf",
+			"amountVatExcluded": 500
+		},
+		{
+			"ocrNumber": "70000004",
+			"invoiceDescription": "R2 obetald",
+			"vat": 0,
+			"invoiceAddress": {
+				"careOf": "c/o Test",
+				"city": "SUNDSVALL",
+				"street": "Tvåvägen 2",
+				"postcode": "852 30"
+			},
+			"invoiceDate": "${json-unit.any-string}",
+			"customerName": "Rut Tvåsson",
+			"invoiceDueDate": "${json-unit.any-string}",
+			"totalAmount": 500,
+			"customerType": "MM",
+			"invoiceNumber": "70000004",
+			"invoiceType": "INVOICE",
+			"invoiceStatus": "UNPAID",
+			"partyId": "fb2f0290-3820-11ed-a261-0242ac120004",
+			"paidAmount": 0,
+			"invoiceFileName": "Faktura_70000004_to_R2KUND01.pdf",
+			"amountVatExcluded": 500
+		}
+	],
+	"_meta": {
+		"totalRecords": 4,
+		"limit": 100,
+		"count": 4,
+		"totalPages": 1,
+		"page": 1
+	}
+}

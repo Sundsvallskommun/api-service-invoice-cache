@@ -144,6 +144,17 @@ class RaindanceToInvoiceMapperTest {
 		assertThat(SHORT_ZIP_NO_CITY.trim()).isEqualTo(invoice.getCity());
 	}
 
+	@Test
+	void testNullOrtShouldSetCityAndZipToNull() {
+		final var dto = TestObjectFactory.generateRaindanceQueryResultDto();
+		dto.setOrt(null);
+
+		final var invoice = new InvoiceEntity();
+		mapper.setZipAndCityIfCorrectFormat(dto, invoice);
+		assertThat(invoice.getZip()).isNull();
+		assertThat(invoice.getCity()).isNull();
+	}
+
 	@ParameterizedTest
 	@ValueSource(strings = {
 		"", "-02 50 OSLO", "NO-0250 Oslo", "SE-831 90 ÖSTERSUND", "SUNDSVALL", "SOMEWHERE 12345, BANGKOK THAILAND"

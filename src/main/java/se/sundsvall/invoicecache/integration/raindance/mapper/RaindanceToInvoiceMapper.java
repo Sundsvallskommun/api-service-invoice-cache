@@ -75,11 +75,12 @@ public class RaindanceToInvoiceMapper {
 	 * @param invoice - invoice entity
 	 */
 	void setZipAndCityIfCorrectFormat(final RaindanceQueryResultDto dto, final InvoiceEntity invoice) {
-		if (zipAndCityHasValidFormat(dto.getOrt())) {
-			invoice.setCity(dto.getOrt().trim().substring(7));
-			invoice.setZip(dto.getOrt().trim().substring(0, 6));
+		final var ort = trim(dto.getOrt());
+		if (zipAndCityHasValidFormat(ort)) {
+			invoice.setCity(ort.substring(7));
+			invoice.setZip(ort.substring(0, 6));
 		} else {
-			invoice.setCity(dto.getOrt().trim());
+			invoice.setCity(ort);
 		}
 	}
 

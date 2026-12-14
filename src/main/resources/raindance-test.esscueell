@@ -1,49 +1,133 @@
+-- Reads RK (old customer ledger) and R2 (new customer ledger) in parallel.
+-- The RK part and the columns FAKTSTATUS2/TAB_BEHÄND can be removed once RK is no longer
+-- needed (at the earliest mid 2028, 18 months after the switch).
+WITH faktura AS (
+    -- RK: same data as before
+    SELECT
+        kf.NR,
+        dk.KUNDID_TEXT,
+        dk.KUNDID,
+        dk.ORGNR,
+        kf.KUNDRTYP,
+        kf.BELOPP_SEK,
+        kf.BETALT_SEK,
+        kf.MOMS_VAL,
+        kf.FAKTURADATUM,
+        kf.FORFALLODATUM,
+        kf.BETPAMDATUM,
+        kf.UTSKRDATUM,
+        kf.OCRNR,
+        kf.VREF,
+        kf.KRAVNIVA,
+        kf.FAKTSTATUS,
+        kf.FAKTSTATUS2,
+        kf.TAB_BEHÄND,
+        kf.TAB_BEHÄND as BEHANDLING,
+        dk.NAMN2,
+        dk.ADR2,
+        dk.ORT
+    FROM Raindance_Udp.udpb4_300.RK_FAKTA_KUNDFAKT as kf
+    -- Fetch specific information for a customer from "dimension table"
+    inner join Raindance_Udp.udpb4_300.RK_DIM_KUND as dk on kf.KUNDID = dk.KUNDID
+
+    UNION ALL
+
+    -- R2: translated to the same format as RK
+    SELECT
+        kf.NR,
+        dk.KUNDID_TEXT,
+        kf.KUNDID,
+        -- R2 has personal identity numbers with century (12 digits), InvoiceCache searches without
+        case
+            when len(ltrim(rtrim(kf.ORGNR))) = 12 then right(ltrim(rtrim(kf.ORGNR)), 10)
+            else kf.ORGNR
+        end as ORGNR,
+        kf.KUNDRTYP,
+        -- Amounts are float in R2
+        cast(kf.BELOPP_SEK as numeric(15, 2)) as BELOPP_SEK,
+        cast(kf.BETALT_SEK as numeric(15, 2)) as BETALT_SEK,
+        cast(kf.MOMS_VAL as numeric(15, 2)) as MOMS_VAL,
+        kf.FAKTURADATUM,
+        kf.FORFALLODATUM,
+        kf.BETPAMDATUM,
+        kf.UTSKRIFTSDATUM as UTSKRDATUM,
+        kf.OCRNR,
+        kf.VREF,
+        kf.KRAVNIVA,
+        -- R2 has its own status codes, see R2_DIM_STATUS
+        case kf.FAKTSTATUS
+            when 'PRELIMINARY' then 'PREL'
+            when 'DEFINITIVE'  then 'DEF'
+            when 'SETTLED'     then 'HBET'
+            when 'CANCELLED'   then 'MAK'
+            else kf.FAKTSTATUS
+        end as FAKTSTATUS,
+        -- Not available in R2, remove when the RK part is removed
+        NULL as FAKTSTATUS2,
+        NULL as TAB_BEHÄND,
+        -- R2 lacks TAB_BEHÄND: partly paid is a status, overpaid is calculated from the amounts
+        case
+            when kf.FAKTSTATUS = 'PARTLY_SETTLED' then 'DELB'
+            when kf.KUNDRTYP <> 'KA'
+                 and cast(kf.BELOPP_SEK as numeric(15, 2)) > 0
+                 and -cast(kf.BETALT_SEK as numeric(15, 2)) > cast(kf.BELOPP_SEK as numeric(15, 2)) then N'ÖVER'
+            else ''
+        end as BEHANDLING,
+        dk.NAMN2,
+        -- R2: street in ADR1, postal code in ADR2, city in ORT. Converted to RK's format.
+        dk.ADR1 as ADR2,
+        nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT
+    FROM Raindance_Udp.udpb4_300.R2_FAKTA_KUNDFAKT as kf
+    inner join Raindance_Udp.udpb4_300.R2_DIM_KUND as dk on kf.KUNDID = dk.KUNDID
+    -- Protected identity (Adresskydd BOU/SOC), the name filter is not enough in R2
+    where kf.KUNDRTYP not in ('A6', 'A7')
+)
 SELECT
-    kf.NR,
-    dk.KUNDID_TEXT,
-    dk.KUNDID,
-    dk.ORGNR,
-    kf.KUNDRTYP,
+    f.NR,
+    f.KUNDID_TEXT,
+    f.KUNDID,
+    f.ORGNR,
+    f.KUNDRTYP,
     case
-        when kf.KUNDRTYP='KA' then kf.BELOPP_SEK + it.BEASUM1
-        else kf.BELOPP_SEK
-        end as BELOPP_SEK,
-    kf.BETALT_SEK,
+        when f.KUNDRTYP='KA' then f.BELOPP_SEK + it.BEASUM1
+        else f.BELOPP_SEK
+    end as BELOPP_SEK,
+    f.BETALT_SEK,
     case -- BETPAMDATUM defaults to '1799-12-31 00:00:00.000' in raindance, set it to null if that's the case
-        when kf.BETPAMDATUM < '1800-01-01 00:00:00.000' then null
-        else kf.BETPAMDATUM
-        end as BETPAMDATUM,
-    kf.MOMS_VAL,
-    kf.FAKTURADATUM,
-    kf.FORFALLODATUM,
+        when f.BETPAMDATUM < '1800-01-01 00:00:00.000' then null
+        else f.BETPAMDATUM
+    end as BETPAMDATUM,
+    f.MOMS_VAL,
+    f.FAKTURADATUM,
+    f.FORFALLODATUM,
     case
         -- utskrdatum defaults to '1799-12-31 00:00:00.000' in raindance, set it to null if that's the case
-        when kf.UTSKRDATUM < '1800-01-01 00:00:00.000' then null
-        else kf.UTSKRDATUM
-        end as UTSKRDATUM,
+        when f.UTSKRDATUM < '1800-01-01 00:00:00.000' then null
+        else f.UTSKRDATUM
+    end as UTSKRDATUM,
     case
         -- When customer type is 'KA', means it's inkasso, don't show the OCR-number
         -- Will be calculated in the service
-        when kf.KUNDRTYP = 'KA' then null
-        else kf.OCRNR
-        end as OCRNR,
-    kf.VREF,
+        when f.KUNDRTYP = 'KA' then null
+        else f.OCRNR
+    end as OCRNR,
+    f.VREF,
     -- Payment status for debt
     case
-        when kf.TAB_BEHÄND='DELB' then 'Delvis betald'
-        when kf.TAB_BEHÄND= N'ÖVER' then N'För mycket betalt'
+        when f.BEHANDLING='DELB' then 'Delvis betald'
+        when f.BEHANDLING= N'ÖVER' then N'För mycket betalt'
         when ik.BLOPNR != '' then N'Gått till inkasso'
-        when kf.FAKTSTATUS='HBET' and not kf.TAB_BEHÄND='AVSK' then 'Betald'
-        when kf.FAKTSTATUS='KLAR' and not kf.TAB_BEHÄND='AVSK' then 'Betald'
+        when f.FAKTSTATUS='HBET' and not f.BEHANDLING='AVSK' then 'Betald'
+        when f.FAKTSTATUS='KLAR' and not f.BEHANDLING='AVSK' then 'Betald'
         else 'Obetald'
-        end as FAKTURASTATUS,
-    kf.KRAVNIVA,
-    kf.FAKTSTATUS,
-    kf.FAKTSTATUS2,
-    kf.TAB_BEHÄND,
-    dk.NAMN2,
-    dk.ADR2,
-    dk.ORT,
+    end as FAKTURASTATUS,
+    f.KRAVNIVA,
+    f.FAKTSTATUS,
+    f.FAKTSTATUS2,
+    f.TAB_BEHÄND,
+    f.NAMN2,
+    f.ADR2,
+    f.ORT,
     -- connections for debt collection
     cast(ik.BLOPNR as nvarchar) as Z21_BLOPNR,
     ik.RPNR as Z21_RPNR,
@@ -56,55 +140,43 @@ SELECT
     it.BEADAT as Z11_BEADAT,
     -- Creates a filename if its not debt collection
     case
-        when kf.KUNDRTYP='KA' then null
+        when f.KUNDRTYP='KA' then null
         -- May need to use this Collate when running "local" queries.
-        -- else concat('Faktura_', kf.NR, '_to_', rtrim(ltrim(dk.KUNDID)) COLLATE Latin1_General_BIN, '.pdf')
-        else concat('Faktura_', kf.NR, '_to_', rtrim(ltrim(dk.KUNDID)), '.pdf')
+        -- else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)) COLLATE Latin1_General_BIN, '.pdf')
+        else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)), '.pdf')
         end as Filnamn
 FROM
-    Raindance_Udp.udpb4_300.RK_FAKTA_KUNDFAKT as kf
--- Fetch specific information for a customer from "dimension table"
-        inner join (
-        SELECT
-            KUNDID,
-            KUNDID_TEXT,
-            NAMN2,
-            ADR2,
-            ORT,
-            ORGNR
-        FROM
-            Raindance_Udp.udpb4_300.RK_DIM_KUND
--- If KUND_TAB_MOT is 860 it's a private person, we fetch everything though
-        where ORGNR is not null
-          and not ORGNR=''
-          and not KUNDID_TEXT like 'Adresskydd%'
-          and not ORGNR like '[A-Z]%'
-          and not ORGNR like '__00%'
-          and not ORGNR like '____00%'
-          and not ORGNR like '____90%'
-          and not ORGNR like '%00'
-          and not ORGNR like '%TF%'
-          and not (KUNDID_TEXT like '% DB%' or KUNDID_TEXT like '%dödsbo%' or KUNDID_TEXT like 'DB%')
-          and len(ltrim(rtrim(ORGNR)))=10
-    ) as dk on kf.KUNDID=dk.KUNDID
+    faktura as f
 
 -- Fetch data from transaction database with connection between debt collection and invoice
-        left join (
-        SELECT * FROM Raindance.raindance.RKZBEARB21
-        where BEATYP='BP2' and FR='300'
-    ) as ik on cast(kf.NR as varchar)=substring(cast(ik.RPNR as varchar),3,10)
+left join (
+    SELECT * FROM Raindance.raindance.RKZBEARB21
+    where BEATYP='BP2' and FR='300'
+) as ik on cast(f.NR as varchar)=substring(cast(ik.RPNR as varchar),3,10)
 
 -- Fetch data from transaction database with total amount for debt collection
-        left join (
-        SELECT * FROM Raindance.raindance.RKZBEARB11
-        where BEATYP='BP2' and FR='300'
-    ) as it on cast(kf.NR as varchar)=substring(cast(it.BEARPNR as varchar),3,10)
+left join (
+    SELECT * FROM Raindance.raindance.RKZBEARB11
+    where BEATYP='BP2' and FR='300'
+) as it on cast(f.NR as varchar)=substring(cast(it.BEARPNR as varchar),3,10)
 
-where kf.FORFALLODATUM >= dateadd(month, -1, getdate())
-  and not kf.FAKTSTATUS='PREL'
-  and not kf.FAKTSTATUS='NY'
+where f.FORFALLODATUM >= dateadd(month, -1, getdate())
+and not f.FAKTSTATUS='PREL'
+and not f.FAKTSTATUS='NY'
 -- Fetch void ("makulerade") invoices too
--- and not kf.FAKTSTATUS='MAK'
+-- and not f.FAKTSTATUS='MAK'
 -- Don't get reminders
-  and not (kf.KUNDRTYP='KA' and kf.BELOPP_SEK='60.00')
-
+and not (f.KUNDRTYP='KA' and f.BELOPP_SEK='60.00')
+-- Customer filters (previously in the join against RK_DIM_KUND, now applied to both RK and R2)
+-- If KUND_TAB_MOT is 860 it's a private person, we fetch everything though
+and f.ORGNR is not null
+and not f.ORGNR=''
+and not f.KUNDID_TEXT like 'Adresskydd%'
+and not f.ORGNR like '[A-Z]%'
+and not f.ORGNR like '__00%'
+and not f.ORGNR like '____00%'
+and not f.ORGNR like '____90%'
+and not f.ORGNR like '%00'
+and not f.ORGNR like '%TF%'
+and not (f.KUNDID_TEXT like '% DB%' or f.KUNDID_TEXT like '%dödsbo%' or f.KUNDID_TEXT like 'DB%')
+and len(ltrim(rtrim(f.ORGNR)))=10
