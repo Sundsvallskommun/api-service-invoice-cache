@@ -74,8 +74,9 @@ WITH faktura AS (
             else ''
         end as BEHANDLING,
         dk.NAMN2,
-        dk.ADR2,
-        dk.ORT
+        -- R2: street in ADR1, postal code in ADR2, city in ORT. Converted to RK's format.
+        dk.ADR1 as ADR2,
+        nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT
     FROM rdprodb4udp.udpb4_300.R2_FAKTA_KUNDFAKT as kf
     inner join rdprodb4udp.udpb4_300.R2_DIM_KUND as dk on kf.KUNDID = dk.KUNDID
     -- Protected identity (Adresskydd BOU/SOC), the name filter is not enough in R2

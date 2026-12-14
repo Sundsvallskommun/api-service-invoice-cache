@@ -61,6 +61,7 @@ CREATE TABLE raindance.kund_r2 (
                                    KUNDID varchar(255) not null,
                                    KUNDID_TEXT varchar(255) null,
                                    NAMN2 varchar(255) null,
+                                   ADR1 varchar(255) null,
                                    ADR2 varchar(255) null,
                                    ORT varchar(30) null
 );

@@ -61,6 +61,7 @@ CREATE TABLE raindance.kund_r2 (
                                    KUNDID varchar(255) not null,
                                    KUNDID_TEXT varchar(255) null,
                                    NAMN2 varchar(255) null,
+                                   ADR1 varchar(255) null,
                                    ADR2 varchar(255) null,
                                    ORT varchar(30) null
 );
@@ -117,8 +118,8 @@ INSERT INTO raindance.kundfaktura (NR, KUNDID, KUNDRTYP, BELOPP_SEK, BETALT_SEK,
     ('53626810', '9512245032', 'KA',  1500.00,     0.00,   '0.00', dateadd(month, -12, getdate()), dateadd(month, -11, getdate()), '',         'Something Else',       '',     'DEF',  0, '1799-12-31 00:00:00.000',          dateadd(month, -12, getdate()), 'U');
 
 -- R2-data: en privatperson med personnummer med sekel (12 siffror)
-INSERT INTO raindance.kund_r2 (KUNDID, KUNDID_TEXT, NAMN2, ADR2, ORT) VALUES
-    ('R2KUND01', N'Rut Tvåsson', 'c/o Test', N'Tvåvägen 2', '852 30 SUNDSVALL');
+INSERT INTO raindance.kund_r2 (KUNDID, KUNDID_TEXT, NAMN2, ADR1, ADR2, ORT) VALUES
+    ('R2KUND01', N'Rut Tvåsson', 'c/o Test', N'Tvåvägen 2', '852 30', 'SUNDSVALL');
 
 INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRIFTSDATUM, RESKONTRA) VALUES
     -- Betald
