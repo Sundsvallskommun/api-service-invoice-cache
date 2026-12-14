@@ -55,3 +55,33 @@ CREATE TABLE raindance.kundfaktura (
                                        FAKTSTATUS2 varchar(4) null
 
 );
+
+-- raindance.kund_r2 definition (motsvarar R2_DIM_KUND)
+CREATE TABLE raindance.kund_r2 (
+                                   KUNDID varchar(255) not null,
+                                   KUNDID_TEXT varchar(255) null,
+                                   NAMN2 varchar(255) null,
+                                   ADR2 varchar(255) null,
+                                   ORT varchar(30) null
+);
+
+-- raindance.kundfaktura_r2 definition (motsvarar R2_FAKTA_KUNDFAKT)
+CREATE TABLE raindance.kundfaktura_r2 (
+                                          NR bigint not null,
+                                          KUNDID varchar(255) null,
+                                          KUNDID_TEXT varchar(255) null,
+                                          ORGNR varchar(255) null,
+                                          KUNDRTYP varchar(20) not null,
+                                          BELOPP_SEK float null,
+                                          BETALT_SEK float null,
+                                          MOMS_VAL float null,
+                                          FAKTURADATUM date null,
+                                          FORFALLODATUM date null,
+                                          OCRNR varchar(255) null,
+                                          VREF varchar(255) null,
+                                          FAKTSTATUS varchar(255) null,
+                                          KRAVNIVA int null,
+                                          BETPAMDATUM date null,
+                                          UTSKRIFTSDATUM date null,
+                                          RESKONTRA varchar(2) null
+);

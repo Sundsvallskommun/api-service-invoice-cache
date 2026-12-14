@@ -1,49 +1,126 @@
 -- "Local" query modified for use with MSSQL
-SELECT kf.NR,
-       dk.KUNDID_TEXT,
-       dk.KUNDID,
-       dk.ORGNR,
-       kf.KUNDRTYP,
+-- Läser RK (kundfaktura/kund) och R2 (kundfaktura_r2/kund_r2) parallellt, som raindance-prod.esscueell
+WITH faktura AS (
+    -- RK
+    SELECT kf.NR,
+           dk.KUNDID_TEXT,
+           dk.KUNDID,
+           dk.ORGNR,
+           kf.KUNDRTYP,
+           kf.BELOPP_SEK,
+           kf.BETALT_SEK,
+           kf.MOMS_VAL,
+           kf.FAKTURADATUM,
+           kf.FORFALLODATUM,
+           kf.BETPAMDATUM,
+           kf.UTSKRDATUM,
+           kf.OCRNR,
+           kf.VREF,
+           kf.KRAVNIVA,
+           kf.FAKTSTATUS,
+           kf.FAKTSTATUS2,
+           kf.TAB_BEHÄND,
+           kf.TAB_BEHÄND as BEHANDLING,
+           dk.NAMN2,
+           dk.ADR2,
+           dk.ORT
+    FROM raindance.kundfaktura as kf
+             inner join raindance.kund as dk on kf.KUNDID = dk.KUNDID
+
+    UNION ALL
+
+    -- R2
+    SELECT kf.NR,
+           dk.KUNDID_TEXT,
+           kf.KUNDID,
+           -- R2 har personnummer med sekel (12 siffror), InvoiceCache söker utan
+           case
+               when len(ltrim(rtrim(kf.ORGNR))) = 12 then right(ltrim(rtrim(kf.ORGNR)), 10)
+               else kf.ORGNR
+           end as ORGNR,
+           kf.KUNDRTYP,
+           -- Belopp är float i R2
+           cast(kf.BELOPP_SEK as numeric(15, 2)) as BELOPP_SEK,
+           cast(kf.BETALT_SEK as numeric(15, 2)) as BETALT_SEK,
+           cast(kf.MOMS_VAL as numeric(15, 2)) as MOMS_VAL,
+           kf.FAKTURADATUM,
+           kf.FORFALLODATUM,
+           kf.BETPAMDATUM,
+           kf.UTSKRIFTSDATUM as UTSKRDATUM,
+           kf.OCRNR,
+           kf.VREF,
+           kf.KRAVNIVA,
+           -- R2 har egna statuskoder
+           case kf.FAKTSTATUS
+               when 'PRELIMINARY' then 'PREL'
+               when 'DEFINITIVE'  then 'DEF'
+               when 'SETTLED'     then 'HBET'
+               when 'CANCELLED'   then 'MAK'
+               else kf.FAKTSTATUS
+           end as FAKTSTATUS,
+           NULL as FAKTSTATUS2,
+           NULL as TAB_BEHÄND,
+           -- Delbetald finns som status, överbetald räknas fram ur beloppen
+           case
+               when kf.FAKTSTATUS = 'PARTLY_SETTLED' then 'DELB'
+               when kf.KUNDRTYP <> 'KA'
+                    and cast(kf.BELOPP_SEK as numeric(15, 2)) > 0
+                    and -cast(kf.BETALT_SEK as numeric(15, 2)) > cast(kf.BELOPP_SEK as numeric(15, 2)) then N'ÖVER'
+               else ''
+           end as BEHANDLING,
+           dk.NAMN2,
+           dk.ADR2,
+           dk.ORT
+    FROM raindance.kundfaktura_r2 as kf
+             inner join raindance.kund_r2 as dk on kf.KUNDID = dk.KUNDID
+    -- Adresskydd BOU/SOC
+    where kf.KUNDRTYP not in ('A6', 'A7')
+)
+SELECT f.NR,
+       f.KUNDID_TEXT,
+       f.KUNDID,
+       f.ORGNR,
+       f.KUNDRTYP,
        case
-           when kf.KUNDRTYP='KA' then kf.BELOPP_SEK + it.BEASUM1
-           else kf.BELOPP_SEK
+           when f.KUNDRTYP='KA' then f.BELOPP_SEK + it.BEASUM1
+           else f.BELOPP_SEK
        end as BELOPP_SEK,
-       kf.BETALT_SEK,
+       f.BETALT_SEK,
        case -- BETPAMDATUM defaults to '1799-12-31 00:00:00.000' in raindance, set it to null if that's the case
-           when kf.BETPAMDATUM < '1800-01-01 00:00:00.000' then null
-           else kf.BETPAMDATUM
+           when f.BETPAMDATUM < '1800-01-01 00:00:00.000' then null
+           else f.BETPAMDATUM
        end as BETPAMDATUM,
-       kf.MOMS_VAL,
-       kf.FAKTURADATUM,
-       kf.FORFALLODATUM,
+       f.MOMS_VAL,
+       f.FAKTURADATUM,
+       f.FORFALLODATUM,
        case
            -- utskrdatum defaults to '1799-12-31 00:00:00.000' in raindance, set it to null if that's the case
-           when kf.UTSKRDATUM < '1800-01-01 00:00:00.000' then null
-           else kf.UTSKRDATUM
+           when f.UTSKRDATUM < '1800-01-01 00:00:00.000' then null
+           else f.UTSKRDATUM
        end as UTSKRDATUM,
        case
            -- When customer type is 'KA', means it's inkasso, don't show the OCR-number
            -- Will be calculated in the service
-           when kf.KUNDRTYP = 'KA' then null
-           else kf.OCRNR
+           when f.KUNDRTYP = 'KA' then null
+           else f.OCRNR
        end as OCRNR,
-       kf.VREF,
+       f.VREF,
        -- Anger betalningsstatus för en faktura
        case
-           when kf.TAB_BEHÄND='DELB' then 'Delvis betald'
-           when kf.TAB_BEHÄND='ÖVER' then 'För mycket betalt'
+           when f.BEHANDLING='DELB' then 'Delvis betald'
+           when f.BEHANDLING='ÖVER' then 'För mycket betalt'
            when ik.BLOPNR != '' then 'Gått till inkasso'
-           when kf.FAKTSTATUS='HBET' and not kf.TAB_BEHÄND='AVSK' then 'Betald'
-           when kf.FAKTSTATUS='KLAR' and not kf.TAB_BEHÄND='AVSK' then 'Betald'
+           when f.FAKTSTATUS='HBET' and not f.BEHANDLING='AVSK' then 'Betald'
+           when f.FAKTSTATUS='KLAR' and not f.BEHANDLING='AVSK' then 'Betald'
            else 'Obetald'
            end as FAKTURASTATUS,
-       kf.KRAVNIVA,
-       kf.FAKTSTATUS,
-       kf.FAKTSTATUS2,
-       kf.TAB_BEHÄND,
-       dk.NAMN2,
-       dk.ADR2,
-       dk.ORT,
+       f.KRAVNIVA,
+       f.FAKTSTATUS,
+       f.FAKTSTATUS2,
+       f.TAB_BEHÄND,
+       f.NAMN2,
+       f.ADR2,
+       f.ORT,
        -- Kopplingar inkasso
        cast(ik.BLOPNR as nvarchar) as Z21_BLOPNR,
        ik.RPNR as Z21_RPNR,
@@ -56,50 +133,38 @@ SELECT kf.NR,
        it.BEADAT as Z11_BEADAT,
        -- Skapar filnamn om fakturan inte är ett inkasso
        case
-           when kf.KUNDRTYP='KA' then null
-           else concat('Faktura_', kf.NR, '_to_', rtrim(ltrim(dk.KUNDID)), '.pdf')
+           when f.KUNDRTYP='KA' then null
+           else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)), '.pdf')
        end as Filnamn
 FROM
-    raindance.kundfaktura as kf
-        inner join (
-        SELECT
-            KUNDID,
-            KUNDID_TEXT,
-            NAMN2,
-            ADR2,
-            ORT,
-            ORGNR
-        FROM
-            raindance.kund
-            -- Om KUND_TAB_MOT är 860 betyder det att det är en privatperson
-        where ORGNR is not null
-          and not ORGNR=''
-          and not KUNDID_TEXT like 'Adresskydd%'
-          and not ORGNR like '[A-Z]%'
-          and not ORGNR like '__00%'
-          and not ORGNR like '____00%'
-          and not ORGNR like '____90%'
-          and not ORGNR like '%00'
-          and not ORGNR like '%TF%'
-          and not (KUNDID_TEXT like '% DB%' or KUNDID_TEXT like '%dödsbo%' or KUNDID_TEXT like 'DB%')
-
-          and len(ltrim(rtrim(ORGNR)))=10
-    ) as dk on kf.KUNDID=dk.KUNDID
+    faktura as f
 
         left join (
         SELECT * FROM raindance.inkasso
         where BEATYP='BP2' and FR='300'
-    ) as ik on cast(kf.NR as varchar)=substring(cast(ik.RPNR as varchar),3,10)
+    ) as ik on cast(f.NR as varchar)=substring(cast(ik.RPNR as varchar),3,10)
 -- Hämtar data från transaktionsdatabas med totalt belopp för inkasso
         left join (
         SELECT * FROM raindance.inkassotransaktion
         where BEATYP='BP2' and FR='300'
-    ) as it on cast(kf.NR as varchar)=substring(cast(it.BEARPNR as varchar),3,10)
+    ) as it on cast(f.NR as varchar)=substring(cast(it.BEARPNR as varchar),3,10)
 
-where kf.FORFALLODATUM >= dateadd(month, -18, getdate())
-  and not kf.FAKTSTATUS='PREL'
-  and not kf.FAKTSTATUS='NY'
-  and not kf.FAKTSTATUS='MAK'
+where f.FORFALLODATUM >= dateadd(month, -18, getdate())
+  and not f.FAKTSTATUS='PREL'
+  and not f.FAKTSTATUS='NY'
+  and not f.FAKTSTATUS='MAK'
 -- Sorterar bort påminnelser
-  and not (kf.KUNDRTYP='KA' and kf.BELOPP_SEK='60.00')
-
+  and not (f.KUNDRTYP='KA' and f.BELOPP_SEK='60.00')
+-- Kundfilter (låg tidigare i joinen mot kund, gäller nu både RK och R2)
+-- Om KUND_TAB_MOT är 860 betyder det att det är en privatperson
+  and f.ORGNR is not null
+  and not f.ORGNR=''
+  and not f.KUNDID_TEXT like 'Adresskydd%'
+  and not f.ORGNR like '[A-Z]%'
+  and not f.ORGNR like '__00%'
+  and not f.ORGNR like '____00%'
+  and not f.ORGNR like '____90%'
+  and not f.ORGNR like '%00'
+  and not f.ORGNR like '%TF%'
+  and not (f.KUNDID_TEXT like '% DB%' or f.KUNDID_TEXT like '%dödsbo%' or f.KUNDID_TEXT like 'DB%')
+  and len(ltrim(rtrim(f.ORGNR)))=10
