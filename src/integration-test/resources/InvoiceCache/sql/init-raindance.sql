@@ -56,7 +56,7 @@ CREATE TABLE raindance.kundfaktura (
 
 );
 
--- raindance.kund_r2 definition (motsvarar R2_DIM_KUND)
+-- raindance.kund_r2 definition (corresponds to R2_DIM_KUND)
 CREATE TABLE raindance.kund_r2 (
                                    KUNDID varchar(255) not null,
                                    KUNDID_TEXT varchar(255) null,
@@ -66,7 +66,7 @@ CREATE TABLE raindance.kund_r2 (
                                    ORT varchar(30) null
 );
 
--- raindance.kundfaktura_r2 definition (motsvarar R2_FAKTA_KUNDFAKT)
+-- raindance.kundfaktura_r2 definition (corresponds to R2_FAKTA_KUNDFAKT)
 CREATE TABLE raindance.kundfaktura_r2 (
                                           NR bigint not null,
                                           KUNDID varchar(255) null,
@@ -117,22 +117,38 @@ INSERT INTO raindance.kundfaktura (NR, KUNDID, KUNDRTYP, BELOPP_SEK, BETALT_SEK,
     ('53626809', '9512245031', 'BO',  1500.00,     0.00,   '0.00', dateadd(month, -9, getdate()),  dateadd(month, -10, getdate()), '34563469', 'Something Else',       '',     'DEF',  0, '1799-12-31 00:00:00.000',          dateadd(month, -9, getdate()),  'U'),
     ('53626810', '9512245032', 'KA',  1500.00,     0.00,   '0.00', dateadd(month, -12, getdate()), dateadd(month, -11, getdate()), '',         'Something Else',       '',     'DEF',  0, '1799-12-31 00:00:00.000',          dateadd(month, -12, getdate()), 'U');
 
--- R2-data: en privatperson med personnummer med sekel (12 siffror)
+-- R2 data: a private person with a 12-digit personal identity number (with century)
 INSERT INTO raindance.kund_r2 (KUNDID, KUNDID_TEXT, NAMN2, ADR1, ADR2, ORT) VALUES
     ('R2KUND01', N'Rut Tvåsson', 'c/o Test', N'Tvåvägen 2', '852 30', 'SUNDSVALL');
 
 INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRIFTSDATUM, RESKONTRA) VALUES
-    -- Betald
+    -- Paid
     (70000001, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -500.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000001', 'R2 betald',         'SETTLED',        0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Delvis betald
+    -- Partly paid
     (70000002, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -200.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000002', 'R2 delvis betald',  'PARTLY_SETTLED', 0, '1799-12-31', '1799-12-31', 'KR'),
-    -- För mycket betalt (räknas fram ur beloppen)
+    -- Overpaid
     (70000003, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -600.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000003', 'R2 överbetald',     'DEFINITIVE',     0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Obetald
+    -- Unpaid
     (70000004, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000004', 'R2 obetald',        'DEFINITIVE',     0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Makulerad: översätts till MAK och filtreras bort av local-query
+    -- Canceled: translated to MAK and filtered out by local-query
     (70000005, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000005', 'R2 makulerad',      'CANCELLED',      0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Preliminär: översätts till PREL och filtreras bort
+    -- Preliminary: translated to PREL and filtered out
     (70000006, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000006', 'R2 preliminär',     'PRELIMINARY',    0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Adresskydd: utesluts på kundtyp
+    -- Protected identity: excluded by customer type
     (70000007, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'A6', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000007', 'R2 adresskydd',     'DEFINITIVE',     0, '1799-12-31', '1799-12-31', 'KR');
+
+-- RK copy of R2 invoice 70000001
+-- The query must skip it, use the status from R2 and keep RK's customer id in the file name.
+INSERT INTO raindance.kund (KUNDID_TEXT, KUNDID, ORGNR, NAMN2, ADR2, ORT) VALUES
+    (N'Rut Tvåsson', 'RKKUND01', '9001011234', 'c/o Test', N'Tvåvägen 2', '852 30 SUNDSVALL');
+
+INSERT INTO raindance.kundfaktura (NR, KUNDID, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, TAB_BEHÄND, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRDATUM, FAKTSTATUS2) VALUES
+    ('70000001', 'RKKUND01', 'MM', 500.00, 0.00, '0.00', dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000001', 'R2 betald', '', 'DEF', 0, '1799-12-31 00:00:00.000', dateadd(month, -11, getdate()), 'U');
+
+-- Unrelated RK invoice with the same number as R2 invoice 70000004 (other customer, other OCR).
+-- R2 invoice 70000004 must keep its own customer id in the file name.
+INSERT INTO raindance.kund (KUNDID_TEXT, KUNDID, ORGNR, NAMN2, ADR2, ORT) VALUES
+    ('Other Customer', 'RKKUND02', '5591628138', '', N'Annanvägen 1', '123 45 SUNDSVALL');
+
+INSERT INTO raindance.kundfaktura (NR, KUNDID, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, TAB_BEHÄND, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRDATUM, FAKTSTATUS2) VALUES
+    ('70000004', 'RKKUND02', 'BO', 300.00, 0.00, '0.00', dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '99990004', 'Other invoice', '', 'DEF', 0, '1799-12-31 00:00:00.000', dateadd(month, -11, getdate()), 'U');

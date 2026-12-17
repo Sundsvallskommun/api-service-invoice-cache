@@ -56,7 +56,7 @@ CREATE TABLE raindance.kundfaktura (
 
 );
 
--- raindance.kund_r2 definition (motsvarar R2_DIM_KUND)
+-- raindance.kund_r2 definition (corresponds to R2_DIM_KUND)
 CREATE TABLE raindance.kund_r2 (
                                    KUNDID varchar(255) not null,
                                    KUNDID_TEXT varchar(255) null,
@@ -66,7 +66,7 @@ CREATE TABLE raindance.kund_r2 (
                                    ORT varchar(30) null
 );
 
--- raindance.kundfaktura_r2 definition (motsvarar R2_FAKTA_KUNDFAKT)
+-- raindance.kundfaktura_r2 definition (corresponds to R2_FAKTA_KUNDFAKT)
 CREATE TABLE raindance.kundfaktura_r2 (
                                           NR bigint not null,
                                           KUNDID varchar(255) null,

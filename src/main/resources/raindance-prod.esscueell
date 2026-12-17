@@ -25,10 +25,16 @@ WITH faktura AS (
         kf.TAB_BEHÄND as BEHANDLING,
         dk.NAMN2,
         dk.ADR2,
-        dk.ORT
+        dk.ORT,
+        dk.KUNDID as FILKUNDID
     FROM rdprodb4udp.udpb4_300.RK_FAKTA_KUNDFAKT as kf
     -- Fetch specific information for a customer from "dimension table"
     inner join rdprodb4udp.udpb4_300.RK_DIM_KUND as dk on kf.KUNDID = dk.KUNDID
+    -- Invoices copied to R2 at the switch are not updated in RK, R2 has the current status
+    where not exists (
+        select 1 from rdprodb4udp.udpb4_300.R2_FAKTA_KUNDFAKT as r2
+        where r2.NR = kf.NR
+    )
 
     UNION ALL
 
@@ -56,10 +62,18 @@ WITH faktura AS (
         kf.KRAVNIVA,
         -- R2 has its own status codes, see R2_DIM_STATUS
         case kf.FAKTSTATUS
-            when 'PRELIMINARY' then 'PREL'
-            when 'DEFINITIVE'  then 'DEF'
-            when 'SETTLED'     then 'HBET'
-            when 'CANCELLED'   then 'MAK'
+            when 'PRELIMINARY'             then 'PREL'
+            when 'DEFINITIVE'              then 'DEF'
+            -- Unpaid according to R2_DIM_STATUS
+            when 'MONEY_IN_TRANSIT'        then 'DEF'
+            when 'AWAITING_BUYER_APPROVAL' then 'DEF'
+            when 'STOPPED'                 then 'DEF'
+            when 'SETTLED'                 then 'HBET'
+            -- Fully paid according to R2_DIM_STATUS
+            when 'CLOSED'                  then 'HBET'
+            when 'ARCHIVED'                then 'HBET'
+            when 'INVOICED'                then 'HBET'
+            when 'CANCELLED'               then 'MAK'
             else kf.FAKTSTATUS
         end as FAKTSTATUS,
         -- Not available in R2, remove when the RK part is removed
@@ -76,9 +90,19 @@ WITH faktura AS (
         dk.NAMN2,
         -- R2: street in ADR1, postal code in ADR2, city in ORT. Converted to RK's format.
         dk.ADR1 as ADR2,
-        nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT
+        nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT,
+        -- Invoices copied from RK keep RK's customer id in the file name, their PDF was created in RK
+        coalesce(rk.KUNDID, kf.KUNDID) as FILKUNDID
     FROM rdprodb4udp.udpb4_300.R2_FAKTA_KUNDFAKT as kf
     inner join rdprodb4udp.udpb4_300.R2_DIM_KUND as dk on kf.KUNDID = dk.KUNDID
+    outer apply (
+        select top 1 x.KUNDID
+        from rdprodb4udp.udpb4_300.RK_FAKTA_KUNDFAKT as x
+        where x.NR = kf.NR
+        -- Same invoice only: an unrelated RK invoice with the same number must not give its customer id
+        and ltrim(rtrim(x.OCRNR)) <> ''
+        and ltrim(rtrim(x.OCRNR)) = ltrim(rtrim(kf.OCRNR))
+    ) as rk
     -- Protected identity (Adresskydd BOU/SOC), the name filter is not enough in R2
     where kf.KUNDRTYP not in ('A6', 'A7')
 )
@@ -142,8 +166,8 @@ SELECT
     case
         when f.KUNDRTYP='KA' then null
         -- May need to use this Collate when running "local" queries.
-        -- else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)) COLLATE Latin1_General_BIN, '.pdf')
-        else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)), '.pdf')
+        -- else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.FILKUNDID)) COLLATE Latin1_General_BIN, '.pdf')
+        else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.FILKUNDID)), '.pdf')
         end as Filnamn
 FROM
     faktura as f

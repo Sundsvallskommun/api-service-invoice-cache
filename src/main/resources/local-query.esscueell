@@ -1,5 +1,5 @@
 -- "Local" query modified for use with MSSQL
--- Läser RK (kundfaktura/kund) och R2 (kundfaktura_r2/kund_r2) parallellt, som raindance-prod.esscueell
+-- Reads RK (kundfaktura/kund) and R2 (kundfaktura_r2/kund_r2) in parallel, like raindance-prod.esscueell
 WITH faktura AS (
     -- RK
     SELECT kf.NR,
@@ -23,9 +23,12 @@ WITH faktura AS (
            kf.TAB_BEHÄND as BEHANDLING,
            dk.NAMN2,
            dk.ADR2,
-           dk.ORT
+           dk.ORT,
+           dk.KUNDID as FILKUNDID
     FROM raindance.kundfaktura as kf
              inner join raindance.kund as dk on kf.KUNDID = dk.KUNDID
+    -- Invoices copied to R2 at the switch are not updated in RK, R2 has the current status
+    where not exists (select 1 from raindance.kundfaktura_r2 as r2 where r2.NR = kf.NR)
 
     UNION ALL
 
@@ -33,13 +36,13 @@ WITH faktura AS (
     SELECT kf.NR,
            dk.KUNDID_TEXT,
            kf.KUNDID,
-           -- R2 har personnummer med sekel (12 siffror), InvoiceCache söker utan
+           -- R2 has personal identity numbers with century (12 digits), InvoiceCache searches without
            case
                when len(ltrim(rtrim(kf.ORGNR))) = 12 then right(ltrim(rtrim(kf.ORGNR)), 10)
                else kf.ORGNR
            end as ORGNR,
            kf.KUNDRTYP,
-           -- Belopp är float i R2
+           -- Amounts are float in R2
            cast(kf.BELOPP_SEK as numeric(15, 2)) as BELOPP_SEK,
            cast(kf.BETALT_SEK as numeric(15, 2)) as BETALT_SEK,
            cast(kf.MOMS_VAL as numeric(15, 2)) as MOMS_VAL,
@@ -50,17 +53,25 @@ WITH faktura AS (
            kf.OCRNR,
            kf.VREF,
            kf.KRAVNIVA,
-           -- R2 har egna statuskoder
+           -- R2 has its own status codes, see R2_DIM_STATUS
            case kf.FAKTSTATUS
-               when 'PRELIMINARY' then 'PREL'
-               when 'DEFINITIVE'  then 'DEF'
-               when 'SETTLED'     then 'HBET'
-               when 'CANCELLED'   then 'MAK'
+               when 'PRELIMINARY'             then 'PREL'
+               when 'DEFINITIVE'              then 'DEF'
+               -- Unpaid according to R2_DIM_STATUS
+               when 'MONEY_IN_TRANSIT'        then 'DEF'
+               when 'AWAITING_BUYER_APPROVAL' then 'DEF'
+               when 'STOPPED'                 then 'DEF'
+               when 'SETTLED'                 then 'HBET'
+               -- Fully paid according to R2_DIM_STATUS
+               when 'CLOSED'                  then 'HBET'
+               when 'ARCHIVED'                then 'HBET'
+               when 'INVOICED'                then 'HBET'
+               when 'CANCELLED'               then 'MAK'
                else kf.FAKTSTATUS
            end as FAKTSTATUS,
            NULL as FAKTSTATUS2,
            NULL as TAB_BEHÄND,
-           -- Delbetald finns som status, överbetald räknas fram ur beloppen
+           -- R2 lacks TAB_BEHÄND: partly paid is a status, overpaid is calculated from the amounts
            case
                when kf.FAKTSTATUS = 'PARTLY_SETTLED' then 'DELB'
                when kf.KUNDRTYP <> 'KA'
@@ -69,12 +80,17 @@ WITH faktura AS (
                else ''
            end as BEHANDLING,
            dk.NAMN2,
-           -- R2: gata i ADR1, postnummer i ADR2, ort i ORT. Görs om till RK:s format.
+           -- R2: street in ADR1, postal code in ADR2, city in ORT. Converted to RK's format
            dk.ADR1 as ADR2,
-           nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT
+           nullif(concat(rtrim(dk.ADR2), ' ', dk.ORT), ' ') as ORT,
+           -- Invoices copied from RK keep RK's customer id in the file name, their PDF was created in RK
+           coalesce(rk.KUNDID, kf.KUNDID) as FILKUNDID
     FROM raindance.kundfaktura_r2 as kf
              inner join raindance.kund_r2 as dk on kf.KUNDID = dk.KUNDID
-    -- Adresskydd BOU/SOC
+             -- Same invoice only: an unrelated RK invoice with the same number must not give its customer id
+             outer apply (select top 1 x.KUNDID from raindance.kundfaktura as x
+                          where x.NR = kf.NR and ltrim(rtrim(x.OCRNR)) <> '' and ltrim(rtrim(x.OCRNR)) = ltrim(rtrim(kf.OCRNR))) as rk
+    -- Protected identity (Adresskydd BOU/SOC), the name filter is not enough in R2
     where kf.KUNDRTYP not in ('A6', 'A7')
 )
 SELECT f.NR,
@@ -106,7 +122,7 @@ SELECT f.NR,
            else f.OCRNR
        end as OCRNR,
        f.VREF,
-       -- Anger betalningsstatus för en faktura
+       -- Payment status for an invoice
        case
            when f.BEHANDLING='DELB' then 'Delvis betald'
            when f.BEHANDLING='ÖVER' then 'För mycket betalt'
@@ -122,7 +138,7 @@ SELECT f.NR,
        f.NAMN2,
        f.ADR2,
        f.ORT,
-       -- Kopplingar inkasso
+       -- connections for debt collection
        cast(ik.BLOPNR as nvarchar) as Z21_BLOPNR,
        ik.RPNR as Z21_RPNR,
        ik.BEABEL1 as Z21_BEABEL1,
@@ -132,10 +148,10 @@ SELECT f.NR,
        it.BEASUM1 as Z11_BEASUM1,
        it.BEARPNR as Z11_BEARPNR,
        it.BEADAT as Z11_BEADAT,
-       -- Skapar filnamn om fakturan inte är ett inkasso
+       -- Creates a filename if its not debt collection
        case
            when f.KUNDRTYP='KA' then null
-           else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.KUNDID)), '.pdf')
+           else concat('Faktura_', f.NR, '_to_', rtrim(ltrim(f.FILKUNDID)), '.pdf')
        end as Filnamn
 FROM
     faktura as f
@@ -144,7 +160,7 @@ FROM
         SELECT * FROM raindance.inkasso
         where BEATYP='BP2' and FR='300'
     ) as ik on cast(f.NR as varchar)=substring(cast(ik.RPNR as varchar),3,10)
--- Hämtar data från transaktionsdatabas med totalt belopp för inkasso
+-- Fetch data from transaction database with total amount for debt collection
         left join (
         SELECT * FROM raindance.inkassotransaktion
         where BEATYP='BP2' and FR='300'
@@ -154,10 +170,10 @@ where f.FORFALLODATUM >= dateadd(month, -18, getdate())
   and not f.FAKTSTATUS='PREL'
   and not f.FAKTSTATUS='NY'
   and not f.FAKTSTATUS='MAK'
--- Sorterar bort påminnelser
+-- Sort out reminders
   and not (f.KUNDRTYP='KA' and f.BELOPP_SEK='60.00')
--- Kundfilter (låg tidigare i joinen mot kund, gäller nu både RK och R2)
--- Om KUND_TAB_MOT är 860 betyder det att det är en privatperson
+-- Customer filters (previously in the join against kund, now applied to both RK and R2)
+-- If KUND_TAB_MOT is 860 it's a private person, we fetch everything though
   and f.ORGNR is not null
   and not f.ORGNR=''
   and not f.KUNDID_TEXT like 'Adresskydd%'
