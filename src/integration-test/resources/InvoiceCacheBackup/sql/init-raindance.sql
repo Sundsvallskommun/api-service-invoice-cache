@@ -86,3 +86,9 @@ CREATE TABLE raindance.kundfaktura_r2 (
                                           UTSKRIFTSDATUM date null,
                                           RESKONTRA varchar(2) null
 );
+
+-- raindance.kundbokdet_r2 definition (corresponds to R2_FAKTA_KUNDBOKDET, only the columns the query uses)
+CREATE TABLE raindance.kundbokdet_r2 (
+                                         NR bigint not null,
+                                         BOKTYP varchar(255) null
+);

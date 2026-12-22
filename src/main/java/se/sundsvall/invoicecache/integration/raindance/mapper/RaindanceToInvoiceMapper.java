@@ -2,7 +2,9 @@ package se.sundsvall.invoicecache.integration.raindance.mapper;
 
 import java.sql.Timestamp;
 import java.time.LocalDate;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.regex.Pattern;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Component;
 import se.sundsvall.invoicecache.api.model.InvoiceStatus;
@@ -16,7 +18,7 @@ import static se.sundsvall.invoicecache.util.OCR.IN_PATTERN;
 @Component
 public class RaindanceToInvoiceMapper {
 
-	private static final String ZIP_AND_CITY_REGEX = "^(s-|S-)?\\d{3}\\s?\\d{2}\\s?.{2,}$";
+	private static final Pattern ZIP_AND_CITY_PATTERN = Pattern.compile("^(?:[sS]-)?(\\d{3})\\s?(\\d{2})\\s?(.{2,})$");
 
 	private static final String MUNICIPALITY_ID = "2281"; // Hardcoded for now
 
@@ -68,17 +70,19 @@ public class RaindanceToInvoiceMapper {
 	}
 
 	/**
-	 * Make sure we can parse zip and city, if we cannot the city will contain the "full" value from "ort" and zip will be
-	 * null
+	 * Parse zip and city from "ort", e.g. "876 23 SOME_CITY", "87623 SOME_CITY" or "S-876 23 SOME_CITY". The zip is always
+	 * set
+	 * as "876 23". If the format isn't recognized, e.g. "NO-0251 Oslo", the city gets the full value and zip will be null.
 	 *
 	 * @param dto     - raindance dto
 	 * @param invoice - invoice entity
 	 */
 	void setZipAndCityIfCorrectFormat(final RaindanceQueryResultDto dto, final InvoiceEntity invoice) {
 		final var ort = trim(dto.getOrt());
-		if (zipAndCityHasValidFormat(ort)) {
-			invoice.setCity(ort.substring(7));
-			invoice.setZip(ort.substring(0, 6));
+		final var matcher = ZIP_AND_CITY_PATTERN.matcher(Objects.toString(ort, ""));
+		if (matcher.matches()) {
+			invoice.setZip(matcher.group(1) + " " + matcher.group(2));
+			invoice.setCity(matcher.group(3).trim());
 		} else {
 			invoice.setCity(ort);
 		}
@@ -109,19 +113,6 @@ public class RaindanceToInvoiceMapper {
 
 	boolean blopnrAndBeadatIsPresent(final RaindanceQueryResultDto dto) {
 		return (dto.getZ11_blopnr() != 0) && (dto.getZ11_beadat() != null);
-	}
-
-	/**
-	 * Check if the zip and city is on a format we expect. e.g. "876 23 SOME_CITY" will validate while e.g. "NO-0251 Oslo"
-	 * will not.
-	 *
-	 * @return true/false
-	 */
-	boolean zipAndCityHasValidFormat(final String zipAndCity) {
-		if (StringUtils.isNotBlank(zipAndCity)) {
-			return zipAndCity.trim().matches(ZIP_AND_CITY_REGEX);
-		}
-		return false;
 	}
 
 }

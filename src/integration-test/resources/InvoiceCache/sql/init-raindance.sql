@@ -87,6 +87,12 @@ CREATE TABLE raindance.kundfaktura_r2 (
                                           RESKONTRA varchar(2) null
 );
 
+-- raindance.kundbokdet_r2 definition (corresponds to R2_FAKTA_KUNDBOKDET, only the columns the query uses)
+CREATE TABLE raindance.kundbokdet_r2 (
+                                         NR bigint not null,
+                                         BOKTYP varchar(255) null
+);
+
 -- Insert data
 INSERT INTO raindance.inkasso (RPNR,BLOPNR,BEABEL1,BEADAT,BEATYP,FR) VALUES
     (1553626810, 165, 430.00, '2013-02-01 00:00:00.0', 'BP2', 300);
@@ -126,11 +132,11 @@ INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, 
     (70000001, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -500.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000001', 'R2 betald',         'SETTLED',        0, '1799-12-31', '1799-12-31', 'KR'),
     -- Partly paid
     (70000002, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -200.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000002', 'R2 delvis betald',  'PARTLY_SETTLED', 0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Overpaid
-    (70000003, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -600.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000003', 'R2 överbetald',     'DEFINITIVE',     0, '1799-12-31', '1799-12-31', 'KR'),
+    -- Overpaid: R2 marks it PARTLY_SETTLED, but the amounts show it is overpaid
+    (70000003, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -600.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000003', 'R2 överbetald',     'PARTLY_SETTLED', 0, '1799-12-31', '1799-12-31', 'KR'),
     -- Unpaid
     (70000004, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000004', 'R2 obetald',        'DEFINITIVE',     0, '1799-12-31', '1799-12-31', 'KR'),
-    -- Canceled: translated to MAK and filtered out by local-query
+    -- Canceled: translated to MAK and shown as void
     (70000005, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000005', 'R2 makulerad',      'CANCELLED',      0, '1799-12-31', '1799-12-31', 'KR'),
     -- Preliminary: translated to PREL and filtered out
     (70000006, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00,    0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000006', 'R2 preliminär',     'PRELIMINARY',    0, '1799-12-31', '1799-12-31', 'KR'),
@@ -152,3 +158,30 @@ INSERT INTO raindance.kund (KUNDID_TEXT, KUNDID, ORGNR, NAMN2, ADR2, ORT) VALUES
 
 INSERT INTO raindance.kundfaktura (NR, KUNDID, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, TAB_BEHÄND, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRDATUM, FAKTSTATUS2) VALUES
     ('70000004', 'RKKUND02', 'BO', 300.00, 0.00, '0.00', dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '99990004', 'Other invoice', '', 'DEF', 0, '1799-12-31 00:00:00.000', dateadd(month, -11, getdate()), 'U');
+
+-- R2 invoice 70000001 went to debt collection in RK before it was copied, and is paid in R2.
+-- It must show as paid, not as gone to debt collection.
+INSERT INTO raindance.inkasso (RPNR, BLOPNR, BEABEL1, BEADAT, BEATYP, FR) VALUES
+    (1570000001, 170, 500.00, dateadd(month, -10, getdate()), 'BP2', 300);
+
+-- R2 invoice with a status code the query doesn't know: shown as UNKNOWN instead of UNPAID.
+INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRIFTSDATUM, RESKONTRA) VALUES
+    (70000008, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, 0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000008', 'R2 unknown status', 'SOME_NEW_STATUS', 0, '1799-12-31', '1799-12-31', 'KR');
+
+-- R2 invoice for a foreign customer whose 12-character number ends with Rut's personal identity number.
+-- It must not be shortened to 10 digits, otherwise it would show up when searching for Rut.
+INSERT INTO raindance.kund_r2 (KUNDID, KUNDID_TEXT, NAMN2, ADR1, ADR2, ORT) VALUES
+    ('R2KUND02', 'Foreign Customer', NULL, 'Street 1', '00-001', 'WARSZAWA');
+
+INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRIFTSDATUM, RESKONTRA) VALUES
+    (70000009, 'R2KUND02', 'Foreign Customer', 'PL9001011234', 'MM', 500.00, 0.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000009', 'R2 foreign customer', 'DEFINITIVE', 0, '1799-12-31', '1799-12-31', 'KR');
+
+-- Written-off R2 invoice: status SETTLED and a WRITE_OFF booking. Shown as unpaid, like RK's AVSK,
+-- even though the paid amount covers the invoice.
+INSERT INTO raindance.kundfaktura_r2 (NR, KUNDID, KUNDID_TEXT, ORGNR, KUNDRTYP, BELOPP_SEK, BETALT_SEK, MOMS_VAL, FAKTURADATUM, FORFALLODATUM, OCRNR, VREF, FAKTSTATUS, KRAVNIVA, BETPAMDATUM, UTSKRIFTSDATUM, RESKONTRA) VALUES
+    (70000010, 'R2KUND01', N'Rut Tvåsson', '199001011234', 'MM', 500.00, -500.00, 0.00, dateadd(month, -11, getdate()), dateadd(month, -10, getdate()), '70000010', 'R2 written off', 'SETTLED', 0, '1799-12-31', '1799-12-31', 'KR');
+
+-- Bookings: only WRITE_OFF marks an invoice as written off
+INSERT INTO raindance.kundbokdet_r2 (NR, BOKTYP) VALUES
+    (70000010, 'WRITE_OFF'),
+    (70000001, 'AUTOMATIC_PAYMENT');

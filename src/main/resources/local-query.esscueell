@@ -1,7 +1,7 @@
 -- "Local" query modified for use with MSSQL
 -- Reads RK (kundfaktura/kund) and R2 (kundfaktura_r2/kund_r2) in parallel, like raindance-prod.esscueell
 WITH faktura AS (
-    -- RK
+    -- RK: same data as before, except invoices that were copied to R2
     SELECT kf.NR,
            dk.KUNDID_TEXT,
            dk.KUNDID,
@@ -37,8 +37,10 @@ WITH faktura AS (
            dk.KUNDID_TEXT,
            kf.KUNDID,
            -- R2 has personal identity numbers with century (12 digits), InvoiceCache searches without
+           -- Only all-digit numbers are shortened, so a foreign number like PL5260250995 can't match someone else's.
            case
-               when len(ltrim(rtrim(kf.ORGNR))) = 12 then right(ltrim(rtrim(kf.ORGNR)), 10)
+               when len(ltrim(rtrim(kf.ORGNR))) = 12 and ltrim(rtrim(kf.ORGNR)) not like '%[^0-9]%'
+                   then right(ltrim(rtrim(kf.ORGNR)), 10)
                else kf.ORGNR
            end as ORGNR,
            kf.KUNDRTYP,
@@ -61,22 +63,30 @@ WITH faktura AS (
                when 'MONEY_IN_TRANSIT'        then 'DEF'
                when 'AWAITING_BUYER_APPROVAL' then 'DEF'
                when 'STOPPED'                 then 'DEF'
+               when 'PARTLY_SETTLED'          then 'DEF'
                when 'SETTLED'                 then 'HBET'
                -- Fully paid according to R2_DIM_STATUS
                when 'CLOSED'                  then 'HBET'
                when 'ARCHIVED'                then 'HBET'
                when 'INVOICED'                then 'HBET'
                when 'CANCELLED'               then 'MAK'
-               else kf.FAKTSTATUS
+               -- Unknown code: shown as "Okänd"
+               else 'OKND'
            end as FAKTSTATUS,
            NULL as FAKTSTATUS2,
            NULL as TAB_BEHÄND,
-           -- R2 lacks TAB_BEHÄND: partly paid is a status, overpaid is calculated from the amounts
+           -- R2 lacks TAB_BEHÄND: overpaid is calculated from the amounts, partly paid is a status.
+           -- Overpaid is checked first, since R2 marks overpaid invoices as PARTLY_SETTLED too.
            case
-               when kf.FAKTSTATUS = 'PARTLY_SETTLED' then 'DELB'
                when kf.KUNDRTYP <> 'KA'
                     and cast(kf.BELOPP_SEK as numeric(15, 2)) > 0
                     and -cast(kf.BETALT_SEK as numeric(15, 2)) > cast(kf.BELOPP_SEK as numeric(15, 2)) then N'ÖVER'
+               -- Written off: R2 keeps the status SETTLED and books the write-off as WRITE_OFF in R2_FAKTA_KUNDBOKDET.
+               -- Shown as unpaid, like RK's written-off invoices (AVSK).
+               when wo.NR is not null then 'AVSK'
+               when kf.FAKTSTATUS = 'PARTLY_SETTLED' then 'DELB'
+               -- Paid in R2: shown as paid even if the RK copy went to debt collection
+               when kf.FAKTSTATUS in ('SETTLED', 'CLOSED', 'ARCHIVED', 'INVOICED') then 'BET'
                else ''
            end as BEHANDLING,
            dk.NAMN2,
@@ -86,7 +96,9 @@ WITH faktura AS (
            -- Invoices copied from RK keep RK's customer id in the file name, their PDF was created in RK
            coalesce(rk.KUNDID, kf.KUNDID) as FILKUNDID
     FROM raindance.kundfaktura_r2 as kf
-             inner join raindance.kund_r2 as dk on kf.KUNDID = dk.KUNDID
+             inner join (select distinct KUNDID, KUNDID_TEXT, NAMN2, ADR1, ADR2, ORT from raindance.kund_r2) as dk on kf.KUNDID = dk.KUNDID
+             -- Invoices with a write-off booking
+             left join (select distinct b.NR from raindance.kundbokdet_r2 as b where b.BOKTYP = 'WRITE_OFF') as wo on wo.NR = kf.NR
              -- Same invoice only: an unrelated RK invoice with the same number must not give its customer id
              outer apply (select top 1 x.KUNDID from raindance.kundfaktura as x
                           where x.NR = kf.NR and ltrim(rtrim(x.OCRNR)) <> '' and ltrim(rtrim(x.OCRNR)) = ltrim(rtrim(kf.OCRNR))) as rk
@@ -126,9 +138,11 @@ SELECT f.NR,
        case
            when f.BEHANDLING='DELB' then 'Delvis betald'
            when f.BEHANDLING='ÖVER' then 'För mycket betalt'
+           when f.BEHANDLING='BET' then 'Betald'
            when ik.BLOPNR != '' then 'Gått till inkasso'
            when f.FAKTSTATUS='HBET' and not f.BEHANDLING='AVSK' then 'Betald'
            when f.FAKTSTATUS='KLAR' and not f.BEHANDLING='AVSK' then 'Betald'
+           when f.FAKTSTATUS='OKND' then N'Okänd'
            else 'Obetald'
            end as FAKTURASTATUS,
        f.KRAVNIVA,
@@ -169,7 +183,7 @@ FROM
 where f.FORFALLODATUM >= dateadd(month, -18, getdate())
   and not f.FAKTSTATUS='PREL'
   and not f.FAKTSTATUS='NY'
-  and not f.FAKTSTATUS='MAK'
+-- Fetch void ("makulerade") invoices too, like the production query
 -- Sort out reminders
   and not (f.KUNDRTYP='KA' and f.BELOPP_SEK='60.00')
 -- Customer filters (previously in the join against kund, now applied to both RK and R2)
