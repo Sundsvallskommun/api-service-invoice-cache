@@ -5,6 +5,7 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import se.sundsvall.invoicecache.TestObjectFactory;
 import se.sundsvall.invoicecache.integration.db.entity.InvoiceEntity;
@@ -122,6 +123,22 @@ class RaindanceToInvoiceMapperTest {
 		assertThat(invoice.getCity()).isEqualTo("SUNDSVALL");
 	}
 
+	@ParameterizedTest
+	@CsvSource({
+		"85240 SUNDSVALL, 852 40, SUNDSVALL",
+		"S-852 40 SUNDSVALL, 852 40, SUNDSVALL",
+		"s-85240 SUNDSVALL, 852 40, SUNDSVALL"
+	})
+	void testOrtWithPrefixOrWithoutSpaceShouldExtractZipAndCity(final String ort, final String expectedZip, final String expectedCity) {
+		final var dto = TestObjectFactory.generateRaindanceQueryResultDto();
+		dto.setOrt(ort);
+
+		final var invoice = new InvoiceEntity();
+		mapper.setZipAndCityIfCorrectFormat(dto, invoice);
+		assertThat(invoice.getZip()).isEqualTo(expectedZip);
+		assertThat(invoice.getCity()).isEqualTo(expectedCity);
+	}
+
 	@Test
 	void testFaultyOrtShouldNotExtractZipAndCity() {
 		final var dto = TestObjectFactory.generateRaindanceQueryResultDto();
@@ -142,6 +159,17 @@ class RaindanceToInvoiceMapperTest {
 		mapper.setZipAndCityIfCorrectFormat(dto, invoice);
 		assertThat(invoice.getZip()).isNull();
 		assertThat(SHORT_ZIP_NO_CITY.trim()).isEqualTo(invoice.getCity());
+	}
+
+	@Test
+	void testNullOrtShouldSetCityAndZipToNull() {
+		final var dto = TestObjectFactory.generateRaindanceQueryResultDto();
+		dto.setOrt(null);
+
+		final var invoice = new InvoiceEntity();
+		mapper.setZipAndCityIfCorrectFormat(dto, invoice);
+		assertThat(invoice.getZip()).isNull();
+		assertThat(invoice.getCity()).isNull();
 	}
 
 	@ParameterizedTest

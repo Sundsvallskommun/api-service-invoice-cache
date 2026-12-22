@@ -161,4 +161,16 @@ class InvoiceCacheIT extends AbstractInvoiceCacheAppTest {
 			.sendRequestAndVerifyResponse();
 	}
 
+	@Test
+	void test9_findR2Invoices_shouldTranslateStatusAddressAndLegalId() {
+		assertThat(raindanceDb.isRunning()).isTrue();
+		assertThat(invoiceDb.isRunning()).isTrue();
+		setupCall()
+			.withServicePath(PATH + "?page=1&limit=100&partyIds=fb2f0290-3820-11ed-a261-0242ac120004")
+			.withHttpMethod(GET)
+			.withExpectedResponseStatus(OK)
+			.withExpectedResponse(EXPECTED)
+			.sendRequestAndVerifyResponse();
+	}
+
 }
